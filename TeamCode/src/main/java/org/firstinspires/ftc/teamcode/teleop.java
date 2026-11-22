@@ -190,7 +190,8 @@ public class teleop extends OpMode {
         double xDif = targetGoalPos[0] - imu.getPosX(DistanceUnit.INCH);
         double yDif = targetGoalPos[1] - imu.getPosY(DistanceUnit.INCH);
 
-        double angleOffset = Math.tan(xDif/yDif) * Math.pow((Math.pow(xDif, 2) + Math.pow(yDif, 2)), 0.5) - imu.getHeading(AngleUnit.DEGREES);
+        double angleOffset = Math.tan(xDif/yDif) * Math.pow((Math.pow(xDif, 2) + Math.pow(yDif, 2)), 0.5);
+        angleOffset -= imu.getHeading(AngleUnit.DEGREES);
 
 //        double turretSet = turret.getPosition() + (angleOffset/360);
 //        if(turretSet > 1){
