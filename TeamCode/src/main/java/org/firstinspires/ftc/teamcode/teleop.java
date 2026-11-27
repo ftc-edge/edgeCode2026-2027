@@ -1,23 +1,29 @@
 package org.firstinspires.ftc.teamcode;
 
 import com.qualcomm.hardware.gobilda.GoBildaPinpointDriver;
+import com.qualcomm.hardware.limelightvision.LLResult;
+import com.qualcomm.hardware.limelightvision.Limelight3A;
 import com.qualcomm.robotcore.eventloop.opmode.OpMode;
 import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
-import com.qualcomm.robotcore.hardware.ColorSensor;
 import com.qualcomm.robotcore.hardware.DcMotor;
 import com.qualcomm.robotcore.hardware.DcMotorSimple;
 import com.qualcomm.robotcore.hardware.Gamepad;
 import com.qualcomm.robotcore.hardware.Servo;
 import com.qualcomm.robotcore.util.ElapsedTime;
+import com.qualcomm.robotcore.util.Range;
+import com.qualcomm.hardware.lynx.LynxModule;
+
+import java.util.List;
 
 import org.firstinspires.ftc.robotcore.external.navigation.AngleUnit;
 import org.firstinspires.ftc.robotcore.external.navigation.DistanceUnit;
 import org.firstinspires.ftc.robotcore.external.navigation.Pose2D;
-import org.firstinspires.ftc.teamcode.baseMovement;
+import org.firstinspires.ftc.robotcore.external.navigation.Pose3D;
 
 @TeleOp
 public class teleop extends OpMode {
-
+    public final static boolean traditionalMove = false;
+    public final static float turretRangeDeg = 355f;
     public static float StartX;
     public static float StartY;
     public static float StartHead;
@@ -25,10 +31,16 @@ public class teleop extends OpMode {
     public static float[] rightGoalPos = new float[]{0, 0};
     public static float[] targetGoalPos;
 
+    //Virtual Goal components; tuning necessary
+    static final double shotLatency = 0.05;
+    static final double flightTimeBase = 0.20;
+    static final double flightTimePerInch = 0.010;
+    static final int iterations = 3;
+    double virtualGoalDist;
+
     float isIntaking = 1;
     float reverseFactor = 1;
     String warningString = "";
-    baseMovement movement = new baseMovement();
     DcMotor intake;
     DcMotor flywheel;
     DcMotor FRmotor;
@@ -37,6 +49,7 @@ public class teleop extends OpMode {
     DcMotor BLmotor;
 
     Servo gate;
+    Servo turret;
 
     float targetSpeed = 1f;
     final float targetIncrement = 0.005f;
@@ -46,6 +59,10 @@ public class teleop extends OpMode {
     Gamepad prevGamepad1 = new Gamepad();
 
     GoBildaPinpointDriver imu;
+
+    Limelight3A limelight;
+
+    List<LynxModule> hubModules;
 
     @Override
     public void init() {
@@ -71,7 +88,7 @@ public class teleop extends OpMode {
         FLmotor.setMode(DcMotor.RunMode.STOP_AND_RESET_ENCODER);
         FLmotor.setMode(DcMotor.RunMode.RUN_WITHOUT_ENCODER);
         FLmotor.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);
-        FLmotor.setDirection(DcMotorSimple.Direction.FORWARD);
+        FLmotor.setDirection(DcMotorSimple.Direction.REVERSE);
 
         BRmotor = hardwareMap.get(DcMotor.class, "BRmotor");
         BRmotor.setMode(DcMotor.RunMode.STOP_AND_RESET_ENCODER);
@@ -83,24 +100,42 @@ public class teleop extends OpMode {
         BLmotor.setMode(DcMotor.RunMode.STOP_AND_RESET_ENCODER);
         BLmotor.setMode(DcMotor.RunMode.RUN_WITHOUT_ENCODER);
         BLmotor.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);
-        BLmotor.setDirection(DcMotorSimple.Direction.FORWARD);
+        BLmotor.setDirection(DcMotorSimple.Direction.REVERSE);
 
         gate = hardwareMap.get(Servo.class, "gate");
 
+        turret = hardwareMap.get(Servo.class, "turret");
 
         imu = hardwareMap.get(GoBildaPinpointDriver.class, "pinpoint");
+
+        limelight = hardwareMap.get(Limelight3A.class, "limelight");
+        limelight.start();
 
         Pose2D startPose = new Pose2D(DistanceUnit.INCH, StartX, StartY, AngleUnit.DEGREES, StartHead);
         imu.setPosition(startPose);
 
         targetGoalPos = rightGoalPos;
+
+        gate.setPosition(0);
+        turret.setPosition(0.5);
+
+        hubModules = hardwareMap.getAll(LynxModule.class);
+        for (LynxModule hubModule : hubModules) {
+            hubModule.setBulkCachingMode(LynxModule.BulkCachingMode.MANUAL);
+        }
     }
 
     @Override
     public void loop() {
+
+        for (LynxModule hubModule : hubModules) {
+            hubModule.clearBulkCache();
+        } //clears out unnecessary bulk in update, makes loops faster and more responsive
+
         toggleCheck();
             intake.setPower(isIntaking * reverseFactor);
         move();
+        limelightOdometry();
         imu.update();
         turretSpin();
         manualFlywheel();
@@ -117,9 +152,6 @@ public class teleop extends OpMode {
 
         else if(gate.getPosition() <= 0.1) warningString +=
                 "|||   GATE IS CLOSED  |||\n" +
-                "=========================";
-        else warningString +=
-                "--- GATE IS SWITCHING ---\n" +
                 "=========================";
         telemetry.addLine(warningString);
         telemetry.addLine(String.valueOf(flywheel.getPower()));
@@ -163,6 +195,7 @@ public class teleop extends OpMode {
 
         if(gamepad1.a){
             gate.setPosition(1);
+            openTimer.reset();
         }
         if(gamepad1.b){
             gate.setPosition(0);
@@ -170,14 +203,27 @@ public class teleop extends OpMode {
     }
 
     void move(){
-        float forward = gamepad1.left_stick_y;
-        float strafe = gamepad1.left_stick_x;
-        float turn = gamepad1.right_stick_x;
+        double forward = 0;
+        double strafe = 0;
+        if(traditionalMove){
+            forward = -gamepad1.left_stick_y;
+            strafe = gamepad1.left_stick_x;
+        }else{
+            //field based driving, heading is independent of robot motion
+            double headingRadians = imu.getHeading(AngleUnit.RADIANS);
+            double fieldForward = -gamepad1.left_stick_y;
+            double fieldStrafe = gamepad1.left_stick_x;
 
-        FRmotor.setPower(forward + strafe + turn);
-        FLmotor.setPower(forward - strafe - turn);
-        BRmotor.setPower(forward - strafe + turn);
-        BLmotor.setPower(forward + strafe - turn);
+            forward = fieldForward * Math.cos(headingRadians) + fieldStrafe * Math.sin(headingRadians);
+            strafe = -fieldForward * Math.sin(headingRadians) + fieldStrafe * Math.cos(headingRadians);
+        }
+        double turn = gamepad1.right_stick_x;
+        double denominator = Math.max((Math.abs(forward) + Math.abs(strafe) + Math.abs(turn)), 1.0f);
+        FLmotor.setPower((forward + strafe + turn)/denominator);
+        FRmotor.setPower((forward - strafe - turn)/denominator);
+        BLmotor.setPower((forward - strafe + turn)/denominator);
+        BRmotor.setPower((forward + strafe - turn)/denominator);
+
     }
 
     void turretSpin(){
@@ -190,13 +236,45 @@ public class teleop extends OpMode {
         double xDif = targetGoalPos[0] - imu.getPosX(DistanceUnit.INCH);
         double yDif = targetGoalPos[1] - imu.getPosY(DistanceUnit.INCH);
 
-        double angleOffset = Math.tan(xDif/yDif) * Math.pow((Math.pow(xDif, 2) + Math.pow(yDif, 2)), 0.5);
-        angleOffset -= imu.getHeading(AngleUnit.DEGREES);
+        double robotX = imu.getPosX(DistanceUnit.INCH);
+        double robotY = imu.getPosY(DistanceUnit.INCH);
+        double robotVelocityX = imu.getVelX(DistanceUnit.INCH);
+        double robotVelocityY = imu.getVelY(DistanceUnit.INCH);
 
-//        double turretSet = turret.getPosition() + (angleOffset/360);
-//        if(turretSet > 1){
-//            turretSet--;
-//        }
-//        turret.setPosition(turretSet);
+        double goalX = targetGoalPos[0];
+        double goalY = targetGoalPos[1];
+
+        double virtualGoalX = goalX;
+        double virtualGoalY = goalY;
+
+
+        for (int i = 0; i < iterations; i++) {
+            double distanceToVirtualGoal = Math.hypot(virtualGoalX - robotX, virtualGoalY - robotY);
+            double flightTime = getFlightTime(distanceToVirtualGoal) + shotLatency;
+            virtualGoalX = goalX - robotVelocityX * flightTime;
+            virtualGoalY = goalY - robotVelocityY * flightTime;
+        }
+        //essentially average out a virtual goal position. more iterations is slower but obviously more accurate. can tune if we decide to.
+        virtualGoalDist = Math.hypot(virtualGoalX - robotX, virtualGoalY - robotY);
+
+        double fieldAngle = Math.toDegrees(Math.atan2(virtualGoalY - robotY, virtualGoalX - robotX));
+        double targetAngle = AngleUnit.normalizeDegrees(fieldAngle - imu.getHeading(AngleUnit.DEGREES));
+
+        turret.setPosition(Range.clip(0.5 + targetAngle / turretRangeDeg, 0, 1));
+    }
+
+    double getFlightTime(double distanceInches) {
+        return flightTimeBase + flightTimePerInch * distanceInches;
+    }
+
+    void limelightOdometry(){
+        LLResult result = limelight.getLatestResult();
+        if(result != null && result.isValid()){
+            Pose3D limelightPose = result.getBotpose();
+            double x = limelightPose.getPosition().x * 39.3701;
+            double y = limelightPose.getPosition().y * 39.3701;
+            imu.setPosition(new Pose2D(DistanceUnit.INCH, x, y, AngleUnit.DEGREES, imu.getHeading(AngleUnit.DEGREES)));
+        }
+        result = null;
     }
 }
