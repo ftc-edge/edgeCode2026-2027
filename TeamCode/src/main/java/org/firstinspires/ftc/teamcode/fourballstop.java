@@ -1,0 +1,47 @@
+package org.firstinspires.ftc.teamcode;
+import static org.firstinspires.ftc.robotcore.external.BlocksOpModeCompanion.hardwareMap;
+
+import com.qualcomm.robotcore.hardware.DistanceSensor;
+
+import org.firstinspires.ftc.robotcore.external.navigation.DistanceUnit;
+
+public class fourballstop {
+
+    // Four-ball intake limit
+    DistanceSensor intakeSensor;
+    int ballCount = 0;
+    int MAX_BALLS = 4;
+    double BALL_DETECTION_DISTANCE = 5.0; //distance from like censor to
+    // where ball would be when intook
+    boolean ballDetected = false;
+    intakeSensor = hardwareMap.get(DistanceSensor.class, "intakeSensor");
+
+    public void init() {
+        void countBalls() {
+            double distance = intakeSensor.getDistance(DistanceUnit.CM);
+            if (distance < BALL_DETECTION_DISTANCE && !ballDetected) {
+                ballCount++;
+                ballDetected = true;
+            }
+            if (distance >= BALL_DETECTION_DISTANCE) {
+                ballDetected = false;
+            }
+            if (ballCount >= MAX_BALLS) {
+                ballCount = MAX_BALLS;
+                isIntaking = 0;
+            }
+
+            telemetry.addData("Balls in Intake", ballCount);
+        }
+    }
+    public void loop(){
+        countBalls();
+        intake.setPower(isIntaking * reverseFactor);
+    }
+    private void toggleCheck(){
+        if (gamepad1.x && !prevGamepad1.x) {
+            ballCount = 0;
+            ballDetected = false;
+        }
+    }
+}
