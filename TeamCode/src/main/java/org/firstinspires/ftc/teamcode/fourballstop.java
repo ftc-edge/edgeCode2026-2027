@@ -15,6 +15,7 @@ public class fourballstop {
     // where ball would be when intook
     boolean ballDetected = false;
     intakeSensor = hardwareMap.get(DistanceSensor.class, "intakeSensor");
+    //this goes inside of init, thats why its giving you an error
 
     public void init() {
         void countBalls() {
@@ -33,10 +34,12 @@ public class fourballstop {
 
             telemetry.addData("Balls in Intake", ballCount);
         }
+        //you cant put functions inside of the init or void functions, just define them outside and call them
     }
     public void loop(){
         countBalls();
         intake.setPower(isIntaking * reverseFactor);
+        //really nice work working within the existing environment
     }
     private void toggleCheck(){
         if (gamepad1.x && !prevGamepad1.x) {
