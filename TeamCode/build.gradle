@@ -29,5 +29,5 @@ android {
 
 dependencies {
     implementation project(':FtcRobotController')
-    implementation 'com.microsoft.onnxruntime:onnxruntime:1.20.0'
+    implementation 'com.microsoft.onnxruntime:onnxruntime-android:1.20.0'
 }
