@@ -23,7 +23,7 @@ public class FlywheelPID extends LinearOpMode {
     // Target speed in encoder ticks per second
     public static double targetVelocity = 1800.0;
 
-    double stickVal = gamepad1.left_stick_y;
+    double stickVal = gamepad1.left_stick_y * .0001;
 
     @Override
     public void runOpMode() {
