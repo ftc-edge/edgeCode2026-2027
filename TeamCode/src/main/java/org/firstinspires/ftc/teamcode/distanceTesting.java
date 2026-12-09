@@ -13,7 +13,7 @@ public class distanceTesting extends OpMode {
 
     DcMotor intake;
     DcMotor kick;
-    float changeFactor = 0.01f;
+    float changeFactor = 0.001f;
     float currentPower = 0.5f;
 
     @Override
