@@ -23,6 +23,8 @@ public class FlywheelPID extends LinearOpMode {
     // Target speed in encoder ticks per second
     public static double targetVelocity = 1800.0;
 
+    double stickVal = gamepad1.left_stick_y;
+
     @Override
     public void runOpMode() {
         flywheel = hardwareMap.get(DcMotorEx.class, "flywheel");
@@ -52,6 +54,7 @@ public class FlywheelPID extends LinearOpMode {
                 power = Math.max(-1.0, Math.min(1.0, power));
                 flywheel.setPower(power);
                 intake.setPower(1);
+                kP += stickVal;
             } else {
                 flywheel.setPower(0);
             }
@@ -59,6 +62,7 @@ public class FlywheelPID extends LinearOpMode {
             // Telemetry for tuning
             telemetry.addData("Target Velocity", targetVelocity);
             telemetry.addData("Current Velocity", flywheel.getVelocity());
+            telemetry.addData("kP value", kP);
             telemetry.update();
         }
     }
