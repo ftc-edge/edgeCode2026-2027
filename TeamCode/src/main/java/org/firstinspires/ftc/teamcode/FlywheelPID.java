@@ -17,13 +17,14 @@ public class FlywheelPID extends LinearOpMode {
     DcMotor intake;
 
     // Tuning Constants (Start with kF, then add kP)
-    public static double kF = 0; //0.00035; // Feedforward: 1.0 / max motor velocity in ticks/sec
+    public static double kF = 0.00035; // Feedforward: 1.0 / max motor velocity in ticks/sec
     public static double kP = 0.0015;      // Proportional: boosts power when speed drops
 
     // Target speed in encoder ticks per second
     public static double targetVelocity = 1800.0;
 
-    double stickVal = gamepad1.left_stick_y * .0001;
+    double stickValLeft = gamepad1.left_stick_y * .0001;
+    double stickValRight = gamepad1.right_stick_y * .0001;
 
     @Override
     public void runOpMode() {
@@ -54,7 +55,8 @@ public class FlywheelPID extends LinearOpMode {
                 power = Math.max(-1.0, Math.min(1.0, power));
                 flywheel.setPower(power);
                 intake.setPower(1);
-                kP += stickVal;
+                kF += stickValLeft;
+                kP += stickValRight;
             } else {
                 flywheel.setPower(0);
             }
@@ -62,6 +64,7 @@ public class FlywheelPID extends LinearOpMode {
             // Telemetry for tuning
             telemetry.addData("Target Velocity", targetVelocity);
             telemetry.addData("Current Velocity", flywheel.getVelocity());
+            telemetry.addData("kF value", kF);
             telemetry.addData("kP value", kP);
             telemetry.update();
         }
